@@ -1,0 +1,792 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ALL4 26/27 실시간 편집 캘린더 (v24)</title>
+  <link rel="manifest" href="manifest.json" />
+  <meta name="theme-color" content="#1F3864" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    :root {
+      --navy: #1F3864;
+      --navy-light: #2F5597;
+      --orange: #D9531E;
+      --orange-bg: #FFF0E5;
+      --red: #C00000;
+      --red-bg: #FCEAEA;
+      --blue: #0070C0;
+      --bg: #F4F6FA;
+      --card: #FFFFFF;
+      --border: #D6DCE5;
+      --text: #222222;
+      --muted: #595959;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    header {
+      background: var(--navy);
+      color: #fff;
+      padding: 16px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    header h1 { margin: 0; font-size: 20px; }
+    header .sub { font-size: 12px; opacity: 0.9; margin-top: 4px; }
+    .toolbar {
+      max-width: 1280px;
+      margin: 16px auto 0;
+      padding: 0 16px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .btn-group { display: flex; flex-wrap: wrap; gap: 6px; }
+    button {
+      border: 1px solid var(--border);
+      background: #fff;
+      color: var(--text);
+      padding: 7px 12px;
+      border-radius: 6px;
+      font-size: 13px;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    button.active, button.primary {
+      background: var(--navy);
+      color: #fff;
+      border-color: var(--navy);
+    }
+    button.orange { background: var(--orange); color: #fff; border-color: var(--orange); }
+    button.danger { color: var(--red); border-color: #E5B8B8; }
+    .legend {
+      max-width: 1280px;
+      margin: 10px auto 0;
+      padding: 0 16px;
+      font-size: 12px;
+      color: var(--muted);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    main {
+      max-width: 1280px;
+      margin: 12px auto 32px;
+      padding: 0 16px;
+    }
+    .cal-grid {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+    .dow {
+      background: var(--navy);
+      color: #fff;
+      text-align: center;
+      padding: 9px 4px;
+      font-weight: 700;
+      font-size: 13px;
+    }
+    .dow.sun { color: #FFB3B3; }
+    .dow.sat { color: #A6D8FF; }
+    .cell {
+      min-height: 118px;
+      border-right: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+      padding: 6px;
+      background: #fff;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    .cell:hover { background: #F0F5FC; }
+    .cell.empty { background: #F2F2F2; cursor: default; }
+    .cell.holiday { background: var(--red-bg); }
+    .cell.camp { background: var(--orange-bg); }
+    .cell.today { outline: 2px solid var(--navy-light); outline-offset: -2px; }
+    .day-num { font-weight: 700; font-size: 13px; margin-bottom: 4px; display: flex; justify-content: space-between; }
+    .day-num.sun, .hol-tag { color: var(--red); }
+    .day-num.sat { color: var(--blue); }
+    .camp-tag { color: var(--orange); font-size: 11px; }
+    .pill {
+      font-size: 11px;
+      line-height: 1.3;
+      padding: 2px 5px;
+      border-radius: 4px;
+      margin-bottom: 2px;
+      background: #EEF2F8;
+      word-break: break-word;
+    }
+    .pill.camp { background: #FFE0CC; color: var(--orange); font-weight: 700; }
+    .pill.personal { background: #E6F0FF; color: var(--navy); font-weight: 600; }
+    .memos {
+      margin-top: 20px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px 20px;
+    }
+    .memos h2 { margin: 0 0 10px; font-size: 16px; color: var(--navy); }
+    .memo-item {
+      padding: 8px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      margin-bottom: 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      font-size: 13px;
+    }
+    .memo-item.pinned { border-color: var(--orange); background: var(--orange-bg); color: var(--orange); font-weight: 700; }
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.45);
+      display: none; align-items: center; justify-content: center; z-index: 100; padding: 16px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      background: #fff; border-radius: 10px; width: 100%; max-width: 560px;
+      max-height: 90vh; overflow-y: auto; padding: 20px;
+    }
+    .field { margin-bottom: 10px; }
+    .field label { display: block; font-size: 12px; font-weight: 700; margin-bottom: 4px; color: var(--navy); }
+    .field input, .field select {
+      width: 100%; padding: 7px 9px; border: 1px solid var(--border); border-radius: 6px; font-size: 13px;
+    }
+    .entry-row {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      padding: 7px 8px; border: 1px solid var(--border); border-radius: 6px; margin-bottom: 6px; font-size: 12px;
+    }
+    .toast {
+      position: fixed; bottom: 20px; right: 20px; background: var(--navy); color: #fff;
+      padding: 10px 16px; border-radius: 8px; font-size: 13px; opacity: 0; pointer-events: none; transition: opacity 0.25s; z-index: 200;
+    }
+    .toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>ALL4 26/27 캘린더 (실시간 공유 v24)</h1>
+      <div class="sub" id="syncStatus">로컬 저장 모드 (Supabase 연결 시 실시간 동기화) · 12/30 박형철 개인강습·신명하 출발 · 1/15~1/16 조현숙 가족 개인강습·박형철 저녁 출발 반영</div>
+    </div>
+    <div class="btn-group">
+      <button onclick="exportJson()">JSON 백업</button>
+      <button onclick="document.getElementById('jsonInput').click()">JSON 복원</button>
+      <input id="jsonInput" type="file" accept=".json" style="display:none" onchange="importJson(event)" />
+      <button onclick="exportCsv()">CSV 내보내기</button>
+      <button class="orange" onclick="exportIcs()">구글 캘린더(.ics) 내보내기</button>
+      <button onclick="openSyncModal()">실시간 연결 설정</button>
+      <button class="danger" onclick="resetToV22()">v22 초기화</button>
+    </div>
+  </header>
+
+  <div class="toolbar">
+    <div class="btn-group" id="monthButtons">
+      <button data-month="2026-12" onclick="setMonth('2026-12')">2026년 12월</button>
+      <button data-month="2027-01" onclick="setMonth('2027-01')">2027년 1월</button>
+      <button data-month="2027-02" onclick="setMonth('2027-02')">2027년 2월</button>
+    </div>
+    <div class="btn-group" id="instButtons">
+      <button data-inst="전체" onclick="setInst('전체')">전체</button>
+      <button data-inst="박형철" onclick="setInst('박형철')">박형철</button>
+      <button data-inst="신명하" onclick="setInst('신명하')">신명하</button>
+      <button data-inst="류창성" onclick="setInst('류창성')">류창성</button>
+    </div>
+  </div>
+
+  <div class="legend">
+    <span>→ 출발</span><span>↔ 체류·이동 중</span><span>← 복귀</span>
+    <span style="color:var(--red);font-weight:700;">■ 빨간날: 법정공휴일·대체공휴일</span>
+    <span style="color:var(--orange);font-weight:700;">■ 주황색: ALL4 스키캠프 후보(미정)</span>
+  </div>
+
+  <main>
+    <div class="cal-grid" id="calendarGrid"></div>
+
+    <section class="memos">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <h2 style="margin:0;">별도 표시: 레슨 · 예비 / 미확정 일정</h2>
+        <button class="orange" onclick="openMemoModal()">+ 별도 일정 추가</button>
+      </div>
+      <div id="memoList"></div>
+    </section>
+  </main>
+
+  <div class="modal-backdrop" id="dayModal">
+    <div class="modal">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <h3 id="modalDateTitle" style="margin:0;color:var(--navy);"></h3>
+        <button onclick="closeModal('dayModal')">닫기</button>
+      </div>
+      <div id="dayEntries"></div>
+      <hr style="border:none;border-top:1px solid var(--border);margin:12px 0;" />
+      <h4 style="margin:0 0 8px;">일정 추가 / 수정</h4>
+      <input type="hidden" id="editId" />
+      <div class="field"><label>날짜 (이동 가능)</label><input type="date" id="fDate" /></div>
+      <div class="field">
+        <label>강사</label>
+        <select id="fInst">
+          <option value="박형철">박형철</option>
+          <option value="신명하">신명하</option>
+          <option value="류창성">류창성</option>
+          <option value="공통">공통</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>구분</label>
+        <select id="fCat">
+          <option value="연금공단">연금공단</option>
+          <option value="개인강습">개인강습</option>
+          <option value="학교">학교</option>
+          <option value="기관">기관</option>
+          <option value="레슨">레슨</option>
+          <option value="시험">시험</option>
+          <option value="이동">이동</option>
+          <option value="캠프">캠프</option>
+        </select>
+      </div>
+      <div class="field"><label>내용</label><input type="text" id="fContent" placeholder="예: 조현숙 1:2 개인강습" /></div>
+      <div class="field">
+        <label>이동 표시</label>
+        <select id="fMove">
+          <option value="">없음</option>
+          <option value="→">→ 출발</option>
+          <option value="→(아침)">→(아침)</option>
+          <option value="→(저녁)">→(저녁)</option>
+          <option value="→(야간)">→(야간)</option>
+          <option value="↔">↔ 체류·이동 중</option>
+          <option value="←">← 복귀</option>
+          <option value="←(아침)">←(아침)</option>
+          <option value="←(저녁)">←(저녁)</option>
+        </select>
+      </div>
+      <div class="field"><label>정산상태</label><input type="text" id="fSettle" placeholder="예: 정산완료 / 예정" /></div>
+      <div class="btn-group">
+        <button class="primary" onclick="saveEntry()">저장</button>
+        <button onclick="clearEntryForm()">새로 입력</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="memoModal">
+    <div class="modal">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <h3 style="margin:0;color:var(--navy);">별도 표시 일정 추가/수정</h3>
+        <button onclick="closeModal('memoModal')">닫기</button>
+      </div>
+      <input type="hidden" id="mId" />
+      <div class="field"><label>제목</label><input type="text" id="mTitle" /></div>
+      <div class="field"><label>기준 날짜 (날짜순 정렬용, 미정이면 비움)</label><input type="date" id="mDate" /></div>
+      <div class="field"><label>내용</label><input type="text" id="mText" /></div>
+      <div class="field"><label><input type="checkbox" id="mPinned" style="width:auto;" /> 최상단 고정 (스키캠프 등)</label></div>
+      <button class="primary" onclick="saveMemo()">저장</button>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="syncModal">
+    <div class="modal">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <h3 style="margin:0;color:var(--navy);">실시간 공유 DB 연결 (Supabase)</h3>
+        <button onclick="closeModal('syncModal')">닫기</button>
+      </div>
+      <p style="font-size:12px;color:var(--muted);margin-top:0;">
+        Supabase 프로젝트의 <strong>Project URL</strong>과 <strong>anon public key</strong>를 입력하면 박형철·신명하·류창성 님이 같은 화면을 실시간으로 동시 편집할 수 있습니다. (비워두면 기존 localStorage 모드로 동작)
+      </p>
+      <div class="field"><label>Supabase Project URL</label><input type="text" id="sbUrl" placeholder="https://xxxx.supabase.co" /></div>
+      <div class="field"><label>Supabase anon public key</label><input type="text" id="sbKey" placeholder="eyJ..." /></div>
+      <div class="btn-group">
+        <button class="primary" onclick="saveSupabaseConfig()">연결 및 동기화</button>
+        <button onclick="pushAllToSupabase()">현재 일정 전체 업로드</button>
+        <button class="danger" onclick="disconnectSupabase()">연결 해제</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const STORAGE_KEY = 'ALL4_CALENDAR_V22_DATA';
+    const INITIAL_DATA = {"entries": [{"id": "e1", "date": "2026-12-16", "dow": "수", "instructor": "신명하", "category": "학교", "content": "모아초(오전)", "timeNote": "오전", "move": "", "settlement": ""}, {"id": "e2", "date": "2026-12-17", "dow": "목", "instructor": "신명하", "category": "학교", "content": "모아초(오전·오후)", "timeNote": "오전·오후", "move": "", "settlement": ""}, {"id": "e3", "date": "2026-12-18", "dow": "금", "instructor": "신명하", "category": "학교", "content": "모아초(오전)", "timeNote": "오전", "move": "", "settlement": ""}, {"id": "e4", "date": "2026-12-22", "dow": "화", "instructor": "박형철", "category": "학교", "content": "감천중(오후)", "timeNote": "오후", "move": "", "settlement": ""}, {"id": "e5", "date": "2026-12-23", "dow": "수", "instructor": "박형철", "category": "학교", "content": "감천중(오전·오후)", "timeNote": "오전·오후", "move": "", "settlement": ""}, {"id": "e6", "date": "2026-12-24", "dow": "목", "instructor": "박형철", "category": "학교", "content": "감천중(오전)", "timeNote": "오전", "move": "", "settlement": ""}, {"id": "e7", "date": "2026-12-25", "dow": "금", "instructor": "신명하", "category": "연금공단", "content": "연금공단(오후·야간)", "timeNote": "오후·야간", "move": "", "settlement": ""}, {"id": "e8", "date": "2026-12-26", "dow": "토", "instructor": "신명하", "category": "기관", "content": "안동YMCA(오후·야간)", "timeNote": "오후·야간", "move": "", "settlement": ""}, {"id": "e9", "date": "2026-12-27", "dow": "일", "instructor": "박형철", "category": "연금공단", "content": "연금공단(오후·야간)", "timeNote": "오후·야간", "move": "", "settlement": ""}, {"id": "e10", "date": "2026-12-27", "dow": "일", "instructor": "신명하", "category": "연금공단", "content": "연금공단(오후·야간)", "timeNote": "오후·야간", "move": "", "settlement": ""}, {"id": "e11", "date": "2026-12-28", "dow": "월", "instructor": "박형철", "category": "연금공단", "content": "연금공단(오후·야간)", "timeNote": "오후·야간", "move": "", "settlement": ""}, {"id": "e12", "date": "2026-12-28", "dow": "월", "instructor": "신명하", "category": "연금공단", "content": "연금공단(오후·야간)", "timeNote": "오후·야간", "move": "", "settlement": ""}, {"id": "e13", "date": "2026-12-29", "dow": "화", "instructor": "박형철", "category": "연금공단", "content": "연금공단(오후·야간)", "timeNote": "오후·야간", "move": "", "settlement": ""}, {"id": "e14", "date": "2026-12-29", "dow": "화", "instructor": "신명하", "category": "연금공단", "content": "연금공단(오후·야간)", "timeNote": "오후·야간", "move": "", "settlement": ""}, {"id": "e15", "date": "2026-12-30", "dow": "수", "instructor": "박형철", "category": "개인강습", "content": "연금공단 개인강습(10시 2H)", "timeNote": "10시 2H", "move": "", "settlement": ""}, {"id": "e16", "date": "2026-12-30", "dow": "수", "instructor": "박형철", "category": "이동", "content": "출발", "timeNote": "", "move": "→", "settlement": ""}, {"id": "e17", "date": "2026-12-30", "dow": "수", "instructor": "신명하", "category": "이동", "content": "출발", "timeNote": "", "move": "→", "settlement": ""}, {"id": "e18", "date": "2026-12-31", "dow": "목", "instructor": "박형철", "category": "이동", "content": "체류·이동 중", "timeNote": "", "move": "↔", "settlement": ""}, {"id": "e19", "date": "2026-12-31", "dow": "목", "instructor": "신명하", "category": "이동", "content": "체류·이동 중", "timeNote": "", "move": "↔", "settlement": ""}, {"id": "e20", "date": "2026-12-31", "dow": "목", "instructor": "류창성", "category": "이동", "content": "출발(야간)", "timeNote": "야간", "move": "→(야간)", "settlement": ""}, {"id": "e21", "date": "2027-01-01", "dow": "금", "instructor": "박형철", "category": "이동", "content": "체류·이동 중", "timeNote": "", "move": "↔", "settlement": ""}, {"id": "e22", "date": "2027-01-01", "dow": "금", "instructor": "신명하", "category": "이동", "content": "체류·이동 중", "timeNote": "", "move": "↔", "settlement": ""}, {"id": "e23", "date": "2027-01-01", "dow": "금", "instructor": "류창성", "category": "이동", "content": "체류·이동 중", "timeNote": "", "move": "↔", "settlement": ""}, {"id": "e24", "date": "2027-01-02", "dow": "토", "instructor": "박형철", "category": "이동", "content": "체류·이동 중", "timeNote": "", "move": "↔", "settlement": ""}, {"id": "e25", "date": "2027-01-02", "dow": "토", "instructor": "신명하", "category": "이동", "content": "체류·이동 중", "timeNote": "", "move": "↔", "settlement": ""}, {"id": "e26", "date": "2027-01-02", "dow": "토", "instructor": "류창성", "category": "이동", "content": "복귀", "timeNote": "", "move": "←", "settlement": ""}, {"id": "e27", "date": "2027-01-03", "dow": "일", "instructor": "박형철", "category": "이동", "content": "체류·이동 중", "timeNote": "", "move": "↔", "settlement": ""}, {"id": "e28", "date": "2027-01-03", "dow": "일", "instructor": "신명하", "category": "이동", "content": "체류·이동 중", "timeNote": "", "move": "↔", "settlement": ""}, {"id": "e29", "date": "2027-01-03", "dow": "일", "instructor": "류창성", "category": "이동", "content": "출발(저녁)", "timeNote": "저녁", "move": "→(저녁)", "settlement": ""}, {"id": "e30", "date": "2027-01-04", "dow": "월", "instructor": "박형철", "category": "이동", "content": "복귀(저녁)", "timeNote": "저녁", "move": "←(저녁)", "settlement": ""}, {"id": "e31", "date": "2027-01-04", "dow": "월", "instructor": "신명하", "category": "이동", "content": "복귀", "timeNote": "", "move": "←", "settlement": ""}, {"id": "e32", "date": "2027-01-08", "dow": "금", "instructor": "박형철", "category": "연금공단", "content": "연금공단(오후·야간)", "timeNote": "오후·야간", "move": "", "settlement": ""}, {"id": "e33", "date": "2027-01-08", "dow": "금", "instructor": "신명하", "category": "연금공단", "content": "연금공단(오후·야간)", "timeNote": "오후·야간", "move": "", "settlement": ""}, {"id": "e34", "date": "2027-01-08", "dow": "금", "instructor": "류창성", "category": "레슨", "content": "용평 레슨", "timeNote": "", "move": "", "settlement": ""}, {"id": "e35", "date": "2027-01-09", "dow": "토", "instructor": "박형철", "category": "연금공단", "content": "연금공단(오후·야간)", "timeNote": "오후·야간", "move": "", "settlement": ""}, {"id": "e36", "date": "2027-01-09", "dow": "토", "instructor": "신명하", "category": "연금공단", "content": "연금공단(오후·야간)", "timeNote": "오후·야간", "move": "", "settlement": ""}, {"id": "e37", "date": "2027-01-09", "dow": "토", "instructor": "류창성", "category": "레슨", "content": "용평 레슨", "timeNote": "", "move": "", "settlement": ""}, {"id": "e38", "date": "2027-01-10", "dow": "일", "instructor": "박형철", "category": "연금공단", "content": "연금공단(오후·야간)", "timeNote": "오후·야간", "move": "", "settlement": ""}, {"id": "e39", "date": "2027-01-10", "dow": "일", "instructor": "신명하", "category": "연금공단", "content": "연금공단(오후·야간)", "timeNote": "오후·야간", "move": "", "settlement": ""}, {"id": "e40", "date": "2027-01-10", "dow": "일", "instructor": "류창성", "category": "레슨", "content": "하이원 레슨", "timeNote": "", "move": "", "settlement": ""}, {"id": "e41", "date": "2027-01-12", "dow": "화", "instructor": "신명하", "category": "이동", "content": "출발(아침)", "timeNote": "아침", "move": "→(아침)", "settlement": ""}, {"id": "e42", "date": "2027-01-13", "dow": "수", "instructor": "신명하", "category": "이동", "content": "복귀(아침)", "timeNote": "아침", "move": "←(아침)", "settlement": ""}, {"id": "e43", "date": "2027-01-15", "dow": "금", "instructor": "박형철", "category": "개인강습", "content": "조현숙(조은주,조이준) 1:2 12시 4H 개인강습", "timeNote": "12시 4H", "move": "", "settlement": ""}, {"id": "e44", "date": "2027-01-15", "dow": "금", "instructor": "신명하", "category": "연금공단", "content": "연금공단(오후·야간)", "timeNote": "오후·야간", "move": "", "settlement": ""}, {"id": "e45", "date": "2027-01-16", "dow": "토", "instructor": "박형철", "category": "개인강습", "content": "조현숙(조유준) 1:2 12시 4H 개인강습", "timeNote": "12시 4H", "move": "", "settlement": ""}, {"id": "e46", "date": "2027-01-16", "dow": "토", "instructor": "신명하", "category": "개인강습", "content": "조현숙(조유찬) 1:2 12시 4H 개인강습", "timeNote": "12시 4H", "move": "", "settlement": ""}, {"id": "e47", "date": "2027-01-16", "dow": "토", "instructor": "박형철", "category": "이동", "content": "출발(저녁)", "timeNote": "저녁", "move": "→(저녁)", "settlement": ""}, {"id": "e48", "date": "2027-01-17", "dow": "일", "instructor": "신명하", "category": "연금공단", "content": "연금공단(오후·야간)", "timeNote": "오후·야간", "move": "", "settlement": ""}, {"id": "e49", "date": "2027-01-17", "dow": "일", "instructor": "박형철", "category": "시험", "content": "피클볼 지도자 시험", "timeNote": "", "move": "", "settlement": ""}, {"id": "e50", "date": "2027-01-17", "dow": "일", "instructor": "류창성", "category": "레슨", "content": "하이원 레슨", "timeNote": "", "move": "", "settlement": ""}, {"id": "e51", "date": "2027-01-17", "dow": "일", "instructor": "박형철", "category": "이동", "content": "복귀(저녁)", "timeNote": "저녁", "move": "←(저녁)", "settlement": ""}, {"id": "e52", "date": "2027-01-18", "dow": "월", "instructor": "공통", "category": "캠프", "content": "ALL4 스키캠프(후보)", "timeNote": "", "move": "", "settlement": ""}, {"id": "e53", "date": "2027-01-19", "dow": "화", "instructor": "공통", "category": "캠프", "content": "ALL4 스키캠프(후보)", "timeNote": "", "move": "", "settlement": ""}, {"id": "e54", "date": "2027-01-20", "dow": "수", "instructor": "공통", "category": "캠프", "content": "ALL4 스키캠프(후보)", "timeNote": "", "move": "", "settlement": ""}, {"id": "e55", "date": "2027-01-21", "dow": "목", "instructor": "공통", "category": "캠프", "content": "ALL4 스키캠프(후보)", "timeNote": "", "move": "", "settlement": ""}, {"id": "e56", "date": "2027-01-22", "dow": "금", "instructor": "박형철", "category": "연금공단", "content": "연금공단(오후·야간)", "timeNote": "오후·야간", "move": "", "settlement": ""}, {"id": "e57", "date": "2027-01-22", "dow": "금", "instructor": "신명하", "category": "연금공단", "content": "연금공단(오후·야간)", "timeNote": "오후·야간", "move": "", "settlement": ""}, {"id": "e58", "date": "2027-01-22", "dow": "금", "instructor": "류창성", "category": "레슨", "content": "용평 레슨(미정)", "timeNote": "", "move": "", "settlement": ""}, {"id": "e59", "date": "2027-01-23", "dow": "토", "instructor": "박형철", "category": "연금공단", "content": "연금공단(오후·야간)", "timeNote": "오후·야간", "move": "", "settlement": ""}, {"id": "e60", "date": "2027-01-23", "dow": "토", "instructor": "신명하", "category": "연금공단", "content": "연금공단(오후·야간)", "timeNote": "오후·야간", "move": "", "settlement": ""}, {"id": "e61", "date": "2027-01-23", "dow": "토", "instructor": "류창성", "category": "레슨", "content": "용평 레슨(미정)", "timeNote": "", "move": "", "settlement": ""}, {"id": "e62", "date": "2027-01-24", "dow": "일", "instructor": "박형철", "category": "연금공단", "content": "연금공단(오후·야간)", "timeNote": "오후·야간", "move": "", "settlement": ""}, {"id": "e63", "date": "2027-01-24", "dow": "일", "instructor": "신명하", "category": "연금공단", "content": "연금공단(오후·야간)", "timeNote": "오후·야간", "move": "", "settlement": ""}, {"id": "e64", "date": "2027-01-25", "dow": "월", "instructor": "공통", "category": "캠프", "content": "ALL4 스키캠프(후보)", "timeNote": "", "move": "", "settlement": ""}, {"id": "e65", "date": "2027-01-26", "dow": "화", "instructor": "공통", "category": "캠프", "content": "ALL4 스키캠프(후보)", "timeNote": "", "move": "", "settlement": ""}, {"id": "e66", "date": "2027-01-27", "dow": "수", "instructor": "공통", "category": "캠프", "content": "ALL4 스키캠프(후보)", "timeNote": "", "move": "", "settlement": ""}, {"id": "e67", "date": "2027-01-27", "dow": "수", "instructor": "공통", "category": "시험", "content": "레벨2 신청(오후 3시)", "timeNote": "오후 3시", "move": "", "settlement": ""}, {"id": "e68", "date": "2027-01-28", "dow": "목", "instructor": "공통", "category": "캠프", "content": "ALL4 스키캠프(후보)", "timeNote": "", "move": "", "settlement": ""}, {"id": "e69", "date": "2027-01-29", "dow": "금", "instructor": "박형철", "category": "연금공단", "content": "연금공단(오후·야간)", "timeNote": "오후·야간", "move": "", "settlement": ""}, {"id": "e70", "date": "2027-01-29", "dow": "금", "instructor": "신명하", "category": "연금공단", "content": "연금공단(오후·야간)", "timeNote": "오후·야간", "move": "", "settlement": ""}, {"id": "e71", "date": "2027-01-30", "dow": "토", "instructor": "박형철", "category": "연금공단", "content": "연금공단(오후·야간)", "timeNote": "오후·야간", "move": "", "settlement": ""}, {"id": "e72", "date": "2027-01-30", "dow": "토", "instructor": "신명하", "category": "이동", "content": "출발", "timeNote": "", "move": "→", "settlement": ""}, {"id": "e73", "date": "2027-01-31", "dow": "일", "instructor": "박형철", "category": "연금공단", "content": "연금공단(오후·야간)", "timeNote": "오후·야간", "move": "", "settlement": ""}, {"id": "e74", "date": "2027-01-31", "dow": "일", "instructor": "류창성", "category": "레슨", "content": "하이원 레슨", "timeNote": "", "move": "", "settlement": ""}, {"id": "e75", "date": "2027-01-31", "dow": "일", "instructor": "신명하", "category": "이동", "content": "복귀(저녁)", "timeNote": "저녁", "move": "←(저녁)", "settlement": ""}, {"id": "e76", "date": "2027-02-05", "dow": "금", "instructor": "박형철", "category": "연금공단", "content": "연금공단(오후·야간)", "timeNote": "오후·야간", "move": "", "settlement": ""}, {"id": "e77", "date": "2027-02-05", "dow": "금", "instructor": "신명하", "category": "연금공단", "content": "연금공단(오후·야간)", "timeNote": "오후·야간", "move": "", "settlement": ""}, {"id": "e78", "date": "2027-02-06", "dow": "토", "instructor": "박형철", "category": "연금공단", "content": "연금공단(오후·야간)", "timeNote": "오후·야간", "move": "", "settlement": ""}, {"id": "e79", "date": "2027-02-06", "dow": "토", "instructor": "신명하", "category": "연금공단", "content": "연금공단(오후·야간)", "timeNote": "오후·야간", "move": "", "settlement": ""}, {"id": "e80", "date": "2027-02-07", "dow": "일", "instructor": "박형철", "category": "연금공단", "content": "연금공단(오후·야간)", "timeNote": "오후·야간", "move": "", "settlement": ""}, {"id": "e81", "date": "2027-02-07", "dow": "일", "instructor": "신명하", "category": "연금공단", "content": "연금공단(오후·야간)", "timeNote": "오후·야간", "move": "", "settlement": ""}, {"id": "e82", "date": "2027-02-12", "dow": "금", "instructor": "박형철", "category": "연금공단", "content": "연금공단(오후·야간)", "timeNote": "오후·야간", "move": "", "settlement": ""}, {"id": "e83", "date": "2027-02-12", "dow": "금", "instructor": "신명하", "category": "연금공단", "content": "연금공단(오후·야간)", "timeNote": "오후·야간", "move": "", "settlement": ""}, {"id": "e84", "date": "2027-02-13", "dow": "토", "instructor": "박형철", "category": "연금공단", "content": "연금공단(오후·야간)", "timeNote": "오후·야간", "move": "", "settlement": ""}, {"id": "e85", "date": "2027-02-13", "dow": "토", "instructor": "신명하", "category": "연금공단", "content": "연금공단(오후·야간)", "timeNote": "오후·야간", "move": "", "settlement": ""}, {"id": "e86", "date": "2027-02-14", "dow": "일", "instructor": "박형철", "category": "연금공단", "content": "연금공단(오후·야간)", "timeNote": "오후·야간", "move": "", "settlement": ""}, {"id": "e87", "date": "2027-02-14", "dow": "일", "instructor": "신명하", "category": "연금공단", "content": "연금공단(오후·야간)", "timeNote": "오후·야간", "move": "", "settlement": ""}, {"id": "e88", "date": "2027-02-18", "dow": "목", "instructor": "신명하", "category": "이동", "content": "출발(저녁)", "timeNote": "저녁", "move": "→(저녁)", "settlement": ""}, {"id": "e89", "date": "2027-02-19", "dow": "금", "instructor": "박형철", "category": "연금공단", "content": "연금공단(오후·야간)", "timeNote": "오후·야간", "move": "", "settlement": ""}, {"id": "e90", "date": "2027-02-19", "dow": "금", "instructor": "신명하", "category": "학교", "content": "한체대 졸업식", "timeNote": "", "move": "↔", "settlement": ""}, {"id": "e91", "date": "2027-02-20", "dow": "토", "instructor": "박형철", "category": "연금공단", "content": "연금공단(오후·야간)", "timeNote": "오후·야간", "move": "", "settlement": ""}, {"id": "e92", "date": "2027-02-20", "dow": "토", "instructor": "신명하", "category": "연금공단", "content": "연금공단(오후·야간)", "timeNote": "오후·야간", "move": "←(아침)", "settlement": ""}, {"id": "e93", "date": "2027-02-21", "dow": "일", "instructor": "박형철", "category": "연금공단", "content": "연금공단(오후·야간)", "timeNote": "오후·야간", "move": "", "settlement": ""}, {"id": "e94", "date": "2027-02-21", "dow": "일", "instructor": "신명하", "category": "연금공단", "content": "연금공단(오후·야간)", "timeNote": "오후·야간", "move": "", "settlement": ""}, {"id": "e95", "date": "2027-02-28", "dow": "일", "instructor": "공통", "category": "시험", "content": "레벨2 시험(8시 30분)", "timeNote": "8시 30분", "move": "", "settlement": ""}], "memos": [{"id": "camp", "title": "ALL4 스키캠프", "date": "2027-01-18", "text": "1월 3주차(1/18~1/21) 또는 1월 4주차(1/25~1/28) 예정", "pinned": true}, {"id": "bio", "title": "생체 스키", "date": "2027-01-05", "text": "1월 초 신청, 1월 말 시험 응시", "pinned": false}, {"id": "high1", "title": "2월 하이원 레슨", "date": "2027-02-01", "text": "2/1(월) ~ 2/14(일) 류창성 담당 예정 (요일·시간 확정 시 반영)", "pinned": false}, {"id": "reg", "title": "박형철·신명하 수강신청", "date": "2027-02-02", "text": "2/2(화) 시작 ~ 2/5(금) 마감", "pinned": false}, {"id": "open", "title": "개강", "date": "2027-03-02", "text": "3/2(화)", "pinned": false}, {"id": "lv1", "title": "레벨 1 시험(예정)", "date": "", "text": "평일 야간 개최 예정", "pinned": false}, {"id": "jiyun", "title": "지윤 레슨", "date": "", "text": "평일 조율 예정 (날짜·시간·담당 미확정)", "pinned": false}]};
+    const HOLIDAYS = {
+      '2026-12-25': '성탄절',
+      '2027-01-01': '새해 첫날',
+      '2027-02-06': '설날 연휴',
+      '2027-02-07': '설날',
+      '2027-02-08': '설날 연휴',
+      '2027-02-09': '대체공휴일'
+    };
+    const CAMP_DAYS = new Set([
+      '2027-01-18','2027-01-19','2027-01-20','2027-01-21',
+      '2027-01-25','2027-01-26','2027-01-27','2027-01-28'
+    ]);
+    const DOW_NAMES = ['일','월','화','수','목','금','토'];
+
+    let state = loadState();
+    let currentMonth = '2026-12';
+    let currentInst = '전체';
+    let activeDate = null;
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) return JSON.parse(raw);
+      } catch (e) {}
+      return structuredClone(INITIAL_DATA);
+    }
+
+    function saveState() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    }
+
+    function toast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      setTimeout(() => el.classList.remove('show'), 2200);
+    }
+
+    function setMonth(m) {
+      currentMonth = m;
+      render();
+    }
+
+    function setInst(inst) {
+      currentInst = inst;
+      render();
+    }
+
+    function render() {
+      document.querySelectorAll('#monthButtons button').forEach(b => b.classList.toggle('active', b.dataset.month === currentMonth));
+      document.querySelectorAll('#instButtons button').forEach(b => b.classList.toggle('active', b.dataset.inst === currentInst));
+
+      const [y, m] = currentMonth.split('-').map(Number);
+      const firstDay = new Date(y, m - 1, 1).getDay();
+      const daysInMonth = new Date(y, m, 0).getDate();
+
+      const grid = document.getElementById('calendarGrid');
+      grid.innerHTML = '';
+
+      DOW_NAMES.forEach((d, idx) => {
+        const h = document.createElement('div');
+        h.className = 'dow' + (idx === 0 ? ' sun' : idx === 6 ? ' sat' : '');
+        h.textContent = d;
+        grid.appendChild(h);
+      });
+
+      for (let i = 0; i < firstDay; i++) {
+        const empty = document.createElement('div');
+        empty.className = 'cell empty';
+        grid.appendChild(empty);
+      }
+
+      for (let day = 1; day <= daysInMonth; day++) {
+        const dateStr = `${y}-${String(m).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
+        const dow = new Date(y, m - 1, day).getDay();
+        const cell = document.createElement('div');
+        cell.className = 'cell';
+        if (HOLIDAYS[dateStr]) cell.classList.add('holiday');
+        if (CAMP_DAYS.has(dateStr)) cell.classList.add('camp');
+        if (dateStr === '2026-12-30') cell.classList.add('today');
+
+        const top = document.createElement('div');
+        top.className = 'day-num' + (dow === 0 ? ' sun' : dow === 6 ? ' sat' : '');
+        top.innerHTML = `<span>${day}${HOLIDAYS[dateStr] ? ` <span class="hol-tag">${HOLIDAYS[dateStr]}</span>` : ''}</span>${CAMP_DAYS.has(dateStr) ? '<span class="camp-tag">캠프 후보</span>' : ''}`;
+        cell.appendChild(top);
+
+        const dayEntries = state.entries.filter(e => e.date === dateStr && (currentInst === '전체' || e.instructor === currentInst || e.instructor === '공통'));
+        dayEntries.forEach(e => {
+          const pill = document.createElement('div');
+          pill.className = 'pill';
+          if (e.category === '캠프') pill.classList.add('camp');
+          else if (e.category === '개인강습') pill.classList.add('personal');
+          const moveTxt = e.move ? ` ${e.move}` : '';
+          const settleTxt = e.settlement ? ` [${e.settlement}]` : '';
+          pill.textContent = `${e.instructor}: ${e.content}${moveTxt}${settleTxt}`;
+          cell.appendChild(pill);
+        });
+
+        cell.onclick = () => openDayModal(dateStr);
+        grid.appendChild(cell);
+      }
+
+      renderMemos();
+    }
+
+    function renderMemos() {
+      const sorted = [...state.memos].sort((a, b) => {
+        if (a.pinned && !b.pinned) return -1;
+        if (!a.pinned && b.pinned) return 1;
+        if (!a.date && b.date) return 1;
+        if (a.date && !b.date) return -1;
+        return (a.date || '').localeCompare(b.date || '');
+      });
+      const box = document.getElementById('memoList');
+      box.innerHTML = '';
+      sorted.forEach(m => {
+        const div = document.createElement('div');
+        div.className = 'memo-item' + (m.pinned ? ' pinned' : '');
+        div.innerHTML = `
+          <div>• <strong>${m.title}</strong>: ${m.text}</div>
+          <div class="btn-group">
+            <button onclick="openMemoModal('${m.id}')">수정</button>
+            <button class="danger" onclick="deleteMemo('${m.id}')">삭제</button>
+          </div>
+        `;
+        box.appendChild(div);
+      });
+    }
+
+    function openDayModal(dateStr) {
+      activeDate = dateStr;
+      document.getElementById('modalDateTitle').textContent = `${dateStr} 일정 관리`;
+      clearEntryForm();
+      document.getElementById('fDate').value = dateStr;
+      renderDayEntries();
+      document.getElementById('dayModal').classList.add('open');
+    }
+
+    function renderDayEntries() {
+      const list = state.entries.filter(e => e.date === activeDate);
+      const wrap = document.getElementById('dayEntries');
+      wrap.innerHTML = list.length ? '' : '<div style="color:var(--muted);font-size:12px;">등록된 일정이 없습니다.</div>';
+      list.forEach(e => {
+        const row = document.createElement('div');
+        row.className = 'entry-row';
+        row.innerHTML = `
+          <div><strong>[${e.instructor}]</strong> (${e.category}) ${e.content} ${e.move || ''} ${e.settlement ? `[${e.settlement}]` : ''}</div>
+          <div class="btn-group">
+            <button onclick="editEntry('${e.id}')">수정</button>
+            <button class="danger" onclick="deleteEntry('${e.id}')">삭제</button>
+          </div>
+        `;
+        wrap.appendChild(row);
+      });
+    }
+
+    function editEntry(id) {
+      const e = state.entries.find(x => x.id === id);
+      if (!e) return;
+      document.getElementById('editId').value = e.id;
+      document.getElementById('fDate').value = e.date;
+      document.getElementById('fInst').value = e.instructor;
+      document.getElementById('fCat').value = e.category;
+      document.getElementById('fContent').value = e.content;
+      document.getElementById('fMove').value = e.move || '';
+      document.getElementById('fSettle').value = e.settlement || '';
+    }
+
+    function clearEntryForm() {
+      document.getElementById('editId').value = '';
+      document.getElementById('fDate').value = activeDate || '2026-12-30';
+      document.getElementById('fInst').value = '박형철';
+      document.getElementById('fCat').value = '개인강습';
+      document.getElementById('fContent').value = '';
+      document.getElementById('fMove').value = '';
+      document.getElementById('fSettle').value = '';
+    }
+
+    function saveEntry() {
+      const id = document.getElementById('editId').value;
+      const date = document.getElementById('fDate').value;
+      const instructor = document.getElementById('fInst').value;
+      const category = document.getElementById('fCat').value;
+      const content = document.getElementById('fContent').value.trim();
+      const move = document.getElementById('fMove').value;
+      const settlement = document.getElementById('fSettle').value.trim();
+      if (!date || !content) return toast('날짜와 내용을 입력하세요.');
+      const dow = DOW_NAMES[new Date(date + 'T00:00:00').getDay()];
+      if (id) {
+        const idx = state.entries.findIndex(x => x.id === id);
+        if (idx !== -1) state.entries[idx] = { id, date, dow, instructor, category, content, timeNote: '', move, settlement };
+      } else {
+        state.entries.push({ id: 'e' + Date.now(), date, dow, instructor, category, content, timeNote: '', move, settlement });
+      }
+      saveState();
+      activeDate = date;
+      renderDayEntries();
+      clearEntryForm();
+      render();
+      toast('일정이 저장되었습니다.');
+    }
+
+    function deleteEntry(id) {
+      state.entries = state.entries.filter(x => x.id !== id);
+      saveState();
+      renderDayEntries();
+      render();
+      toast('일정이 삭제되었습니다.');
+    }
+
+    function openMemoModal(id = '') {
+      if (id) {
+        const m = state.memos.find(x => x.id === id);
+        document.getElementById('mId').value = m.id;
+        document.getElementById('mTitle').value = m.title;
+        document.getElementById('mDate').value = m.date || '';
+        document.getElementById('mText').value = m.text;
+        document.getElementById('mPinned').checked = !!m.pinned;
+      } else {
+        document.getElementById('mId').value = '';
+        document.getElementById('mTitle').value = '';
+        document.getElementById('mDate').value = '';
+        document.getElementById('mText').value = '';
+        document.getElementById('mPinned').checked = false;
+      }
+      document.getElementById('memoModal').classList.add('open');
+    }
+
+    function saveMemo() {
+      const id = document.getElementById('mId').value;
+      const title = document.getElementById('mTitle').value.trim();
+      const date = document.getElementById('mDate').value;
+      const text = document.getElementById('mText').value.trim();
+      const pinned = document.getElementById('mPinned').checked;
+      if (!title || !text) return toast('제목과 내용을 입력하세요.');
+      if (id) {
+        const idx = state.memos.findIndex(x => x.id === id);
+        if (idx !== -1) state.memos[idx] = { id, title, date, text, pinned };
+      } else {
+        state.memos.push({ id: 'm' + Date.now(), title, date, text, pinned });
+      }
+      saveState();
+      closeModal('memoModal');
+      renderMemos();
+      toast('별도 일정이 저장되었습니다.');
+    }
+
+    function deleteMemo(id) {
+      state.memos = state.memos.filter(x => x.id !== id);
+      saveState();
+      renderMemos();
+      toast('별도 일정이 삭제되었습니다.');
+    }
+
+    function closeModal(id) {
+      document.getElementById(id).classList.remove('open');
+    }
+
+    function exportJson() {
+      const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'ALL4_26_27_캘린더_백업_v22.json';
+      a.click();
+      toast('JSON 백업 완료');
+    }
+
+    function importJson(ev) {
+      const file = ev.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          state = JSON.parse(reader.result);
+          saveState();
+          render();
+          toast('JSON 복원 완료');
+        } catch (e) {
+          toast('JSON 파일 형식이 올바르지 않습니다.');
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    function exportCsv() {
+      const header = ['날짜','요일','강사','구분','내용','이동','정산상태'];
+      const rows = state.entries.map(e => [e.date, e.dow, e.instructor, e.category, e.content, e.move, e.settlement]);
+      const csv = '\uFEFF' + [header, ...rows].map(r => r.map(v => `"${String(v || '').replace(/"/g, '""')}"`).join(',')).join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'ALL4_26_27_시트데이터_v22.csv';
+      a.click();
+      toast('CSV 내보내기 완료');
+    }
+
+    function exportIcs() {
+      const pad = n => String(n).padStart(2, '0');
+      const esc = s => String(s || '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
+      const now = new Date();
+      const dtstamp = `${now.getUTCFullYear()}${pad(now.getUTCMonth()+1)}${pad(now.getUTCDate())}T${pad(now.getUTCHours())}${pad(now.getUTCMinutes())}${pad(now.getUTCSeconds())}Z`;
+      const lines = [
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'PRODID:-//ALL4//26-27 Calendar//KO',
+        'CALSCALE:GREGORIAN',
+        'METHOD:PUBLISH',
+        'X-WR-CALNAME:ALL4 26/27 캘린더'
+      ];
+      state.entries.forEach((e, i) => {
+        const ymd = e.date.replace(/-/g, '');
+        const d = new Date(e.date + 'T00:00:00');
+        const next = new Date(d.getTime() + 86400000);
+        const ymdNext = `${next.getFullYear()}${pad(next.getMonth()+1)}${pad(next.getDate())}`;
+        const moveTxt = e.move ? ` ${e.move}` : '';
+        const settleTxt = e.settlement ? ` [${e.settlement}]` : '';
+        const summary = `[${e.instructor}] ${e.content}${moveTxt}${settleTxt}`;
+        const desc = `구분: ${e.category}\n시간/비고: ${e.timeNote || '-'}\n이동: ${e.move || '-'}\n정산상태: ${e.settlement || '-'}`;
+        lines.push('BEGIN:VEVENT');
+        lines.push(`UID:${e.id || 'e'+i}-${ymd}@all4-calendar`);
+        lines.push(`DTSTAMP:${dtstamp}`);
+        lines.push(`DTSTART;VALUE=DATE:${ymd}`);
+        lines.push(`DTEND;VALUE=DATE:${ymdNext}`);
+        lines.push(`SUMMARY:${esc(summary)}`);
+        lines.push(`DESCRIPTION:${esc(desc)}`);
+        lines.push('END:VEVENT');
+      });
+      lines.push('END:VCALENDAR');
+      const blob = new Blob([lines.join('\r\n')], { type: 'text/calendar;charset=utf-8;' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'ALL4_26_27_구글캘린더_v23.ics';
+      a.click();
+      toast('구글 캘린더(.ics) 내보내기 완료');
+    }
+
+    function resetToV22() {
+      state = structuredClone(INITIAL_DATA);
+      saveState();
+      render();
+      toast('v22 기본 일정으로 초기화되었습니다.');
+    }
+
+    render();
+
+    // === Supabase Realtime Sync (v24) ===
+    const SB_CFG_KEY = 'ALL4_SUPABASE_CONFIG';
+    let sbClient = null;
+    let sbChannel = null;
+
+    function getSbConfig() {
+      try { return JSON.parse(localStorage.getItem(SB_CFG_KEY) || 'null'); } catch (e) { return null; }
+    }
+
+    function openSyncModal() {
+      const cfg = getSbConfig() || {};
+      document.getElementById('sbUrl').value = cfg.url || '';
+      document.getElementById('sbKey').value = cfg.key || '';
+      document.getElementById('syncModal').classList.add('open');
+    }
+
+    async function initSupabase() {
+      const cfg = getSbConfig();
+      const statusEl = document.getElementById('syncStatus');
+      if (!cfg || !cfg.url || !cfg.key || !window.supabase) {
+        statusEl.textContent = '로컬 저장 모드 (Supabase 연결 시 실시간 동기화) · 12/30 박형철 개인강습·신명하 출발 · 1/15~1/16 조현숙 가족 개인강습·박형철 저녁 출발 반영';
+        return;
+      }
+      try {
+        sbClient = window.supabase.createClient(cfg.url, cfg.key);
+        const { data, error } = await sbClient.from('all4_entries').select('*').order('date', { ascending: true });
+        if (error) throw error;
+        if (data && data.length > 0) {
+          state.entries = data.map(r => ({
+            id: r.id,
+            date: r.date,
+            dow: r.dow || '',
+            instructor: r.instructor,
+            category: r.category,
+            content: r.content,
+            timeNote: r.time_note || '',
+            move: r.move || '',
+            settlement: r.settlement || ''
+          }));
+          saveState();
+          render();
+        }
+        if (sbChannel) sbClient.removeChannel(sbChannel);
+        sbChannel = sbClient.channel('all4-realtime')
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'all4_entries' }, () => {
+            initSupabase();
+          })
+          .subscribe();
+        statusEl.textContent = '🟢 Supabase 실시간 동기화 연결됨 · 팀원 수정사항 자동 반영';
+      } catch (err) {
+        console.error(err);
+        statusEl.textContent = '⚠️ Supabase 연결 오류 (로컬 모드로 동작 중)';
+        toast('Supabase 연결을 확인하세요: ' + (err.message || err));
+      }
+    }
+
+    function saveSupabaseConfig() {
+      const url = document.getElementById('sbUrl').value.trim();
+      const key = document.getElementById('sbKey').value.trim();
+      if (!url || !key) return toast('URL과 anon key를 모두 입력하세요.');
+      localStorage.setItem(SB_CFG_KEY, JSON.stringify({ url, key }));
+      closeModal('syncModal');
+      initSupabase();
+      toast('실시간 DB 연결을 시도합니다.');
+    }
+
+    function disconnectSupabase() {
+      localStorage.removeItem(SB_CFG_KEY);
+      sbClient = null;
+      closeModal('syncModal');
+      initSupabase();
+      toast('Supabase 연결이 해제되었습니다.');
+    }
+
+    async function upsertEntryRemote(e) {
+      if (!sbClient) return;
+      const payload = {
+        id: e.id, date: e.date, dow: e.dow || '', instructor: e.instructor,
+        category: e.category, content: e.content, time_note: e.timeNote || '',
+        move: e.move || '', settlement: e.settlement || '', updated_at: new Date().toISOString()
+      };
+      const { error } = await sbClient.from('all4_entries').upsert(payload);
+      if (error) toast('원격 저장 실패: ' + error.message);
+    }
+
+    async function deleteEntryRemote(id) {
+      if (!sbClient) return;
+      const { error } = await sbClient.from('all4_entries').delete().eq('id', id);
+      if (error) toast('원격 삭제 실패: ' + error.message);
+    }
+
+    async function pushAllToSupabase() {
+      if (!sbClient) return toast('먼저 Supabase에 연결하세요.');
+      const rows = state.entries.map(e => ({
+        id: e.id, date: e.date, dow: e.dow || '', instructor: e.instructor,
+        category: e.category, content: e.content, time_note: e.timeNote || '',
+        move: e.move || '', settlement: e.settlement || '', updated_at: new Date().toISOString()
+      }));
+      const { error } = await sbClient.from('all4_entries').upsert(rows);
+      if (error) return toast('전체 업로드 실패: ' + error.message);
+      toast(`총 ${rows.length}건이 Supabase에 업로드되었습니다.`);
+    }
+
+    // Hook into saveEntry & deleteEntry
+    const _origSaveEntry = saveEntry;
+    saveEntry = function() {
+      const prevIds = new Set(state.entries.map(x => x.id));
+      const editId = document.getElementById('editId').value;
+      _origSaveEntry();
+      const target = editId
+        ? state.entries.find(x => x.id === editId)
+        : state.entries.find(x => !prevIds.has(x.id));
+      if (target) upsertEntryRemote(target);
+    };
+
+    const _origDeleteEntry = deleteEntry;
+    deleteEntry = function(id) {
+      _origDeleteEntry(id);
+      deleteEntryRemote(id);
+    };
+
+    initSupabase();
+  </script>
+</body>
+</html>
