@@ -1,7 +1,7 @@
 {
   "name": "ALL4 26/27 캘린더",
   "short_name": "ALL4 캘린더",
-  "start_url": "./ALL4_26_27_캘린더_앱_v24.html",
+  "start_url": "./index.html",
   "display": "standalone",
   "background_color": "#F4F6FA",
   "theme_color": "#1F3864"
